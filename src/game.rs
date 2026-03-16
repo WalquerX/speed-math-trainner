@@ -1,8 +1,9 @@
 #[cfg(not(test))]
 use rand::Rng;
 use std::fmt;
+use std::collections::HashMap;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub enum GameDifficulty {
     Basic,
     Medium,
@@ -10,7 +11,7 @@ pub enum GameDifficulty {
     Mastery,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub enum GameType {
     Addition,
     Subtraction,
@@ -25,6 +26,7 @@ pub enum Answer {
     Integer(i32),
     Fraction { numerator: i32, denominator: i32 },
 }
+
 // check this
 impl fmt::Display for Answer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -91,6 +93,8 @@ pub struct Game {
     pub problems_per_round: i32,
     pub current_round_completed_problems: i32,
     pub game_state: GameState,
+    pub high_scores: HashMap<(GameType, GameDifficulty), i32>,
+    pub round_problems: Vec<Problem>, // Track all problems in current round for timing
     #[cfg(test)]
     rng: fn(i32, i32) -> (i32, i32),
 }
@@ -105,6 +109,8 @@ impl Default for Game {
             problems_per_round: 10,
             current_round_completed_problems: 0,
             game_state: GameState::NotStarted,
+            high_scores: HashMap::new(),
+            round_problems: Vec::new(),
             #[cfg(test)]
             rng: |min, max| (min, max),
         }
@@ -127,6 +133,8 @@ impl Game {
             problems_per_round: 10,
             current_round_completed_problems: 0,
             game_state: GameState::NotStarted,
+            high_scores: HashMap::new(),
+            round_problems: Vec::new(),
             rng 
         }
     }
@@ -227,7 +235,19 @@ impl Game {
         if let Some(problem) = &mut self.current_problem {
             let correct = problem.check_answer(user_answer);
             if correct {
-                self.score += 1;
+                // Calculate score based on speed (faster = more points)
+                if let Some(time_ms) = problem.get_time_ms() {
+                    // Convert time to points: faster answers get more points
+                    // Base: 1000 points, lose 1 point per 10ms
+                    // So <1s = 900-1000 points, <2s = 800-900 points, etc.
+                    let points = (1000i64 - (time_ms / 10)).max(0).min(1000) as i32;
+                    self.score += points;
+                }
+                
+                // Store the solved problem
+                if let Some(solved_problem) = self.current_problem.take() {
+                    self.round_problems.push(solved_problem);
+                }
                 self.current_round_completed_problems += 1;
             }
             correct
@@ -238,6 +258,34 @@ impl Game {
 
     pub fn is_round_completed(&self) -> bool {
         self.current_round_completed_problems == self.problems_per_round
+    }
+
+    pub fn update_high_score(&mut self) {
+        let key = (self.current_type, self.current_difficulty);
+        let current_high = self.high_scores.get(&key).copied().unwrap_or(0);
+        
+        if self.score > current_high {
+            self.high_scores.insert(key, self.score);
+        }
+    }
+
+    pub fn get_high_score(&self, game_type: GameType, difficulty: GameDifficulty) -> i32 {
+        self.high_scores.get(&(game_type, difficulty)).copied().unwrap_or(0)
+    }
+
+    pub fn get_stars(&self, game_type: GameType, difficulty: GameDifficulty) -> u32 {
+        let score = self.get_high_score(game_type, difficulty);
+        // Max score is 10,000 points (10 problems * 1000 points each)
+        // Each star requires 1000 points (10% of max)
+        // So: 0-999 = 0 stars, 1000-1999 = 1 star, ..., 9000+ = 10 stars
+        (score / 1000).min(10).max(0) as u32
+    }
+
+    pub fn reset_round(&mut self) {
+        self.score = 0;
+        self.current_round_completed_problems = 0;
+        self.round_problems.clear();
+        self.game_state = GameState::NotStarted;
     }
 }
 
@@ -269,6 +317,12 @@ impl Problem {
             self.solved_at = Some(chrono::Utc::now());
         }
         correct
+    }
+
+    pub fn get_time_ms(&self) -> Option<i64> {
+        self.solved_at.map(|solved| {
+            (solved - self.created_at).num_milliseconds()
+        })
     }
 }
 

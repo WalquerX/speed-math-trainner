@@ -41,9 +41,9 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::TopBottomPanel::top("top_panel").show(ctx, |ui| {
 
-            egui::menu::bar(ui, |ui| {
-                egui::widgets::global_theme_preference_buttons(ui);
-            });
+            // egui::menu::bar(ui, |ui| {
+            //     egui::widgets::global_theme_preference_buttons(ui);
+            // });
 
             egui::menu::bar(ui, |ui| {
                 // Game type selection
@@ -94,7 +94,9 @@ impl eframe::App for App {
                     }
                 });
 
-                egui::widgets::global_theme_preference_buttons(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    egui::widgets::global_dark_light_mode_switch(ui);
+                });
             });
         });
 
@@ -131,11 +133,14 @@ impl eframe::App for App {
                             // Add space between difficulty name and stars
                             ui.add_space(10.0);
 
+                            // Get stars for this specific game type and difficulty
+                            let stars = self.game.get_stars(*game_type, *difficulty);
+
                             // Draw 10 stars
                             //let score = self.session.get_score(game_type, difficulty);
                             let score = 10u32;
-                            for _ in 0..10 {
-                                let star_color = if score >= *threshold {
+                            for i in 0..10 {
+                                 let star_color = if i < stars {
                                     egui::Color32::GOLD
                                 } else {
                                     egui::Color32::GRAY
@@ -187,6 +192,8 @@ impl eframe::App for App {
                                                 self.current_answer.clear();
 
                                                 if self.game.is_round_completed() {
+                                                    // Update high score when round completes
+                                                    self.game.update_high_score();
                                                     self.game.game_state =
                                                         GameState::RoundComplete;
                                                 } else {
@@ -241,13 +248,17 @@ impl eframe::App for App {
                     }
                     GameState::RoundComplete => {
                         ui.heading("Round Completed!");
-                        ui.label(format!("Final Score: {}", self.game.score));
+                        ui.label(format!("Final Score: {} points", self.game.score));
+                        
+                        // Show average time per problem
+                        let total_time_ms: i64 = self.game.round_problems.iter()
+                            .filter_map(|p| p.get_time_ms())
+                            .sum();
+                        let avg_time = total_time_ms as f64 / self.game.problems_per_round as f64;
+                        ui.label(format!("Average time: {:.0} ms", avg_time));
 
                         if ui.button("Play Again").clicked() {
-                            // Reset the session for a new round
-                            self.game.score = 0;
-                            self.game.current_round_completed_problems = 0;
-                            self.game.game_state = GameState::NotStarted;
+                            self.game.reset_round();
                         }
                     }
                 }
