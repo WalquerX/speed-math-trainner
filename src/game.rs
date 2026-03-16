@@ -1,7 +1,7 @@
 #[cfg(not(test))]
 use rand::Rng;
-use std::fmt;
 use std::collections::HashMap;
+use std::fmt;
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub enum GameDifficulty {
@@ -125,7 +125,7 @@ impl Game {
 
     #[cfg(test)]
     pub fn with_mock_rng(rng: fn(i32, i32) -> (i32, i32)) -> Self {
-        Self { 
+        Self {
             score: 0,
             current_type: GameType::Addition,
             current_difficulty: GameDifficulty::Basic,
@@ -135,13 +135,11 @@ impl Game {
             game_state: GameState::NotStarted,
             high_scores: HashMap::new(),
             round_problems: Vec::new(),
-            rng 
+            rng,
         }
     }
 
-    pub fn generate_problem(
-        &mut self
-    ) -> Problem {
+    pub fn generate_problem(&mut self) -> Problem {
         let (min, max) = self.generate_range(&self.current_difficulty);
 
         #[cfg(test)]
@@ -243,7 +241,7 @@ impl Game {
                     let points = (1000i64 - (time_ms / 10)).max(0).min(1000) as i32;
                     self.score += points;
                 }
-                
+
                 // Store the solved problem
                 if let Some(solved_problem) = self.current_problem.take() {
                     self.round_problems.push(solved_problem);
@@ -263,22 +261,42 @@ impl Game {
     pub fn update_high_score(&mut self) {
         let key = (self.current_type, self.current_difficulty);
         let current_high = self.high_scores.get(&key).copied().unwrap_or(0);
-        
+
         if self.score > current_high {
             self.high_scores.insert(key, self.score);
         }
     }
 
     pub fn get_high_score(&self, game_type: GameType, difficulty: GameDifficulty) -> i32 {
-        self.high_scores.get(&(game_type, difficulty)).copied().unwrap_or(0)
+        self.high_scores
+            .get(&(game_type, difficulty))
+            .copied()
+            .unwrap_or(0)
     }
 
+    // pub fn get_stars(&self, game_type: GameType, difficulty: GameDifficulty) -> u32 {
+    //     let score = self.get_high_score(game_type, difficulty);
+    //     // Max score is 10,000 points (10 problems * 1000 points each)
+    //     // Each star requires 1000 points (10% of max)
+    //     // So: 0-999 = 0 stars, 1000-1999 = 1 star, ..., 9000+ = 10 stars
+    //     (score / 1000).min(10).max(0) as u32
+    // }
+
     pub fn get_stars(&self, game_type: GameType, difficulty: GameDifficulty) -> u32 {
-        let score = self.get_high_score(game_type, difficulty);
-        // Max score is 10,000 points (10 problems * 1000 points each)
-        // Each star requires 1000 points (10% of max)
-        // So: 0-999 = 0 stars, 1000-1999 = 1 star, ..., 9000+ = 10 stars
-        (score / 1000).min(10).max(0) as u32
+        let score = self.get_high_score(game_type, difficulty) as f64;
+        let thresholds = [
+            500.0,  // 1 star - just finish a round
+            2000.0, // 2 stars
+            3500.0, // 3 stars
+            5000.0, // 4 stars
+            6000.0, // 5 stars
+            7000.0, // 6 stars
+            7800.0, // 7 stars
+            8500.0, // 8 stars
+            9200.0, // 9 stars - avg ~800ms per problem
+            9700.0, // 10 stars - avg ~300ms per problem, hard but doable
+        ];
+        thresholds.iter().filter(|&&t| score >= t).count() as u32
     }
 
     pub fn reset_round(&mut self) {
@@ -320,9 +338,8 @@ impl Problem {
     }
 
     pub fn get_time_ms(&self) -> Option<i64> {
-        self.solved_at.map(|solved| {
-            (solved - self.created_at).num_milliseconds()
-        })
+        self.solved_at
+            .map(|solved| (solved - self.created_at).num_milliseconds())
     }
 }
 
@@ -589,7 +606,7 @@ mod tests {
 
     #[test]
     fn test_addition_basic_problem() {
-        let mut game = Game::with_mock_rng(|_,_| (2, 3));
+        let mut game = Game::with_mock_rng(|_, _| (2, 3));
         let mut problem = game.generate_problem();
 
         assert_eq!(problem.problem, "2 + 3");
@@ -599,7 +616,7 @@ mod tests {
 
     #[test]
     fn test_addition_medium_problem() {
-        let mut game = Game::with_mock_rng(|_,_| (5, 6));
+        let mut game = Game::with_mock_rng(|_, _| (5, 6));
         game.current_difficulty = GameDifficulty::Medium;
         let mut problem = game.generate_problem();
 
